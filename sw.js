@@ -1,8 +1,8 @@
 /* ABC lead generation: instant repeat visits.
    Navigation is network-first so a deploy is picked up at once; the static
    files are versioned in index.html and served cache-first. */
-var CACHE = "abc-static-v6";
-var ASSETS = ["./", "./index.html", "./styles.css?v=6", "./data.js?v=6", "./app.js?v=6"];
+var CACHE = "abc-static-v7";
+var ASSETS = ["./", "./index.html", "./styles.css?v=7", "./data.js?v=7", "./app.js?v=7"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
