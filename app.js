@@ -113,14 +113,6 @@
         draft: "",
         routed: null
       };
-      var contacted = ["Contacted", "Interested", "Not Interested"].indexOf(t.status) > -1;
-      if (contacted) {
-        rec.stage = "sales";
-        rec.specialist = { by: "Data Quality Specialist", at: "2026-11-09T18:10:00+05:30", note: "Carried over from the 09 November tracker" };
-        rec.manager = { by: "Marketing Manager", at: "2026-11-09T18:20:00+05:30", note: "Carried over from the 09 November tracker" };
-        rec.outcome = t.status === "Interested" ? "Interested" : t.status === "Not Interested" ? "Not interested" : "Contacted, no reply yet";
-        rec.releasedAt = "2026-11-09T18:20:00+05:30";
-      }
       if (t.id === "L009") {
         rec.stage = "held";
         rec.held = { type: "duplicate", againstId: "L002", rule: "Name plus person matches an existing record, and the domain is the same",
@@ -142,8 +134,8 @@
           target: "15 records", detail: "Tracker of 09 November imported as the master list, joined to the eight sample research records." },
         { ts: "2026-11-09T18:05:00+05:30", who: "De-duplication", role: "system", action: "Record held as a possible duplicate",
           target: "L009 Alpha Motors Ltd.", detail: "Same name, same person and same domain as L002 Alpha Motors. Held for a named decision under E1." },
-        { ts: "2026-11-09T18:20:00+05:30", who: "Carried over", role: "system", action: "Ten records already in the Sales view",
-          target: "L001, L002, L003, L005, L007, L008, L010, L011, L013, L015", detail: "The tracker shows these as contacted, so both stamps are recorded against them as of the import date." }
+        { ts: "2026-11-09T18:20:00+05:30", who: "Pack import", role: "system", action: "Sales view starts empty",
+          target: "15 records in the pipeline", detail: "The tracker's own statuses travel with the records as history, but nothing enters the Sales view from the import: it fills only through the specialist sign-off and the manager release." }
       ],
       discovery: null,
       lastRoute: null
@@ -289,6 +281,12 @@
 
   function bothGates(r) { return !!(r.specialist && r.manager); }
 
+  function statusText(r) {
+    if (r.outcome) return r.outcome;
+    if (r.legacy && r.legacy.status) return "Carried over: " + r.legacy.status;
+    return "New, not contacted";
+  }
+
   /* ---------- routing ---------- */
 
   function parseHash() {
@@ -307,9 +305,14 @@
   function topbar() {
     var el = document.getElementById("topbar-right");
     if (!state.session.role) { el.innerHTML = '<a class="btn btn-sm" href="#/audit">Audit log</a>'; return; }
-    var role = ABC.roles.filter(function (r) { return r.id === state.session.role; })[0];
+    var route = parseHash();
+    var roleId = state.session.role;
+    var shown = state.session.name;
+    if (route.page === "work" && route.role && route.role !== roleId) { roleId = route.role; shown = ""; }
+    var role = ABC.roles.filter(function (r) { return r.id === roleId; })[0];
+    if (!role) { el.innerHTML = '<a class="btn btn-sm" href="#/audit">Audit log</a>'; return; }
     el.innerHTML =
-      '<span class="chip chip-human"><span class="dot"></span>' + esc(role.name) + " &middot; " + esc(state.session.name) + "</span>" +
+      '<span class="chip chip-human"><span class="dot"></span>' + esc(role.name) + (shown && shown !== role.name ? " &middot; " + esc(shown) : "") + "</span>" +
       '<a class="btn btn-sm" href="#/audit">Audit log</a>' +
       '<button class="btn btn-sm" data-act="switch-role">Switch role</button>';
   }
@@ -387,7 +390,8 @@
         "<h2>Sign in to " + esc(role.name) + "</h2>" +
         '<p class="tiny muted" style="margin-top:8px">Every decision in this build is recorded against a name, so the role needs one before the workspace opens.</p>' +
         '<div class="field" style="margin-top:18px"><label class="lbl" for="signin-name">Your name</label>' +
-        '<input id="signin-name" type="text" value="' + esc(role.name) + '" autocomplete="off"></div>' +
+        '<input id="signin-name" type="text" value="" placeholder="Your name" autocomplete="off">' +
+        '<p class="hint">Leave it blank and the role title is used instead.</p></div>' +
         '<button class="btn btn-primary" data-act="do-signin" data-role="' + role.id + '">Enter the workspace</button>' +
         ' <a class="btn" href="#/">Choose another role</a></div>';
     }
@@ -865,7 +869,7 @@
       exceptions: byStage(["exception", "held"]).length,
       verified: byStage(["verified"]).length,
       overdue: dueList().filter(function (x) { return x.days > 0; }).length,
-      interested: salesVisible().filter(function (r) { return (r.outcome || "").toLowerCase().indexOf("interest") > -1; }).length,
+      interested: salesVisible().filter(function (r) { return statusText(r).toLowerCase().indexOf("interest") > -1; }).length,
       noDate: salesVisible().filter(function (r) { return !r.nextFollowUp && (r.outcome || "").toLowerCase().indexOf("not interest") === -1; }).length
     };
     return s;
@@ -873,7 +877,7 @@
 
   TABS["manager:T14"] = function () {
     var s = pipelineSummary();
-    var interested = salesVisible().filter(function (r) { return (r.outcome || "").toLowerCase().indexOf("interest") > -1; });
+    var interested = salesVisible().filter(function (r) { return statusText(r).toLowerCase().indexOf("interest") > -1; });
     var draft = state.proposalDraft || proposalDraft(interested[0]);
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Review the week, prepare the proposal</h2>' +
@@ -1017,7 +1021,7 @@
 
   function openLeads() {
     return salesVisible().filter(function (r) {
-      return (r.outcome || "").toLowerCase().indexOf("not interest") === -1;
+      return statusText(r).toLowerCase().indexOf("not interest") === -1;
     });
   }
 
@@ -1035,7 +1039,7 @@
             '<td class="tiny">' + esc(fitShort(r)) + "</td>" +
             '<td class="tiny">' + (r.lastContact ? esc(fmtDate(r.lastContact)) : '<span class="muted">never</span>') + "</td>" +
             '<td class="tiny">' + (r.nextFollowUp ? esc(fmtDate(r.nextFollowUp)) + (od > 0 ? ' <span style="color:var(--red)">' + od + "d late</span>" : "") : '<span style="color:var(--red)">no date</span>') + "</td>" +
-            "<td>" + esc(r.outcome || "New, not contacted") + "</td></tr>";
+            "<td>" + esc(statusText(r)) + "</td></tr>";
         }).join("") + "</tbody></table></div></div>"
         : '<div class="card empty"><h4>Nothing released yet</h4><p>A lead appears here once the specialist signs it off and the manager releases it.</p></div>') +
       '<div class="notice"><strong>Publishing is a system job.</strong> ' + esc(ABC.steps[9].why) + " Nothing in this build emails Marketing to say a lead has arrived; the row simply appears here with a date on it.</div>" +
@@ -1139,7 +1143,7 @@
       var r = x.r;
       return "<tr><td><button class=\"btn btn-quiet\" data-act=\"open\" data-id=\"" + r.id + "\">" + esc(r.name) + "</button>" +
         '<div class="rec-meta">' + esc(r.contact || "") + "</div></td>" +
-        '<td class="tiny">' + esc(r.outcome || "New") + "</td>" +
+        '<td class="tiny">' + esc(statusText(r)) + "</td>" +
         '<td class="tiny">' + (r.nextFollowUp ? esc(fmtDate(r.nextFollowUp)) : '<span style="color:var(--red)">no date</span>') + "</td>" +
         '<td class="tiny">' + (x.days > 0 ? '<span style="color:var(--red)">' + x.days + " days late</span>" : x.days === 0 ? "due today" : "in " + (-x.days) + " days") + "</td>" +
         '<td><button class="btn btn-sm" data-act="follow-draft" data-id="' + r.id + '">Draft follow-up</button></td></tr>';
@@ -1549,7 +1553,7 @@
 
   state = load() || freshState();
   if (!state.proposalDraft) {
-    var interestedNow = state.records.filter(function (r) { return r.specialist && r.manager && (r.outcome || "").toLowerCase().indexOf("interest") > -1; })[0];
+    var interestedNow = state.records.filter(function (r) { return r.specialist && r.manager && statusText(r).toLowerCase().indexOf("interest") > -1; })[0];
     state.proposalDraft = proposalDraft(interestedNow);
   }
   render();
