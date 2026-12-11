@@ -541,6 +541,20 @@
 
   var TABS = {};
 
+  /* The one sentence the interface and the written document both use. */
+  var VIDEO_WHY = "A short personalised video is a relationship gesture for a handful of accounts. It does not scale, and a generic video sent widely would hurt ABC's name, so it is offered on this account only and never as part of the standard flow.";
+
+  function videoBrief(r) {
+    return [
+      "Twenty seconds, filmed by the rep, for " + r.name + ".",
+      "Open on the rep, name and ABC in one line.",
+      "One sentence on why this company: " + fitReason(r) + ".",
+      "One sentence to " + (r.contact || "the contact") + (r.role ? ", " + r.role : "") + ", by name, about " + (r.sector || "their") + " teams.",
+      "Close with one ask: a twenty minute call.",
+      "Made in Google Flow on the ABC video account. The rep records it, watches it once, and attaches the link to the email above."
+    ].join("\n");
+  }
+
   /* ---------- shared bits ---------- */
 
   function scoreBar(n, threshold) {
@@ -1152,10 +1166,35 @@
       "",
       "If it is useful, I can send a short note on what we do for " + (r.sector || "similar") + " teams, and where we think " + r.name + " would get value from it. Would a 20 minute call next week work?",
       "",
+      ...(r.video && r.video.link ? ["I have also recorded a short introduction for " + r.name + ", which takes twenty seconds: " + r.video.link, ""] : []),
       "Regards,",
       state.session.name || "Sales Representative",
       "ABC"
     ].join("\n");
+  }
+
+  function videoBlock(r) {
+    var on = !!(r.video && r.video.on);
+    var link = (r.video && r.video.link) || "";
+    return '<div class="video-box">' +
+      '<div class="spread" style="align-items:flex-start;gap:16px">' +
+        "<div><p class=\"eyebrow\">Optional, on request</p>" +
+        '<h4 style="margin-top:4px">A short introduction video</h4>' +
+        '<p class="tiny muted" style="margin-top:6px;max-width:60ch">Made in Google Flow, on ABC\'s video account, for this one prospect. The rep decides whether a company is worth it. Nothing here is switched on by default and nothing is generated unless the rep asks for it.</p></div>' +
+        '<button class="btn btn-sm" data-act="video-toggle" data-id="' + r.id + '">' + (on ? "Remove from this email" : "Add a video for this account") + "</button>" +
+      "</div>" +
+      (on ? '<div class="video-inner">' +
+        '<p class="tiny muted" style="max-width:70ch"><strong>Why only here.</strong> ' + esc(VIDEO_WHY) + "</p>" +
+        '<div class="field" style="margin-top:12px"><label class="lbl" for="brief-' + r.id + '">The brief, written from the record</label>' +
+        '<textarea id="brief-' + r.id + '" style="min-height:150px" readonly>' + esc(videoBrief(r)) + "</textarea></div>" +
+        '<div class="row-tight" style="margin-top:10px"><button class="btn btn-sm" data-act="copy-brief" data-id="' + r.id + '">Copy the brief</button></div>' +
+        '<div class="field" style="margin-top:12px"><label class="lbl" for="video-' + r.id + '">The Flow link, once it is recorded</label>' +
+        '<input id="video-' + r.id + '" type="text" value="' + esc(link) + '" placeholder="https://">' +
+        '<p class="hint">Pasting the link adds one line to the draft above and records who added it, on which account, and when. The email still leaves from the rep, not from here.</p></div>' +
+        '<div class="row-tight"><button class="btn btn-sm" data-act="video-save" data-id="' + r.id + '">Save the link</button></div>' +
+        (link ? '<p class="tiny muted" style="margin-top:8px">On the draft now: ' + esc(link) + "</p>" : "") +
+      "</div>" : "") +
+    "</div>";
   }
 
   TABS["sales:T11"] = function () {
@@ -1170,6 +1209,7 @@
         '<button class="btn" data-act="save-draft" data-id="' + r.id + '">Save for later</button>' +
         '<button class="btn btn-primary" data-act="sent" data-id="' + r.id + '">Mark as sent today</button></div>' +
         '<p class="hint">The build does not send mail. It drafts, the rep edits and sends from ABC\'s own mail, and the rep records that it went out. That is the guardrail: AI drafts, people send.</p>' +
+        videoBlock(r) +
         '<div class="notice ai" style="margin-top:14px"><strong>What the draft was built from.</strong> ' +
           esc(r.contact || "no contact") + (r.role ? ", " + esc(r.role) : "") + " &middot; " + esc(r.email || "no email") +
           ". Fit: " + esc(fitReason(r)) + ". Sources: " + esc(Object.keys(r.src).slice(0, 3).map(function (k) { return r.src[k].label; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(", ")) + ".</div>" +
@@ -1271,6 +1311,7 @@
       "",
       "If it helps, I can send the short note on what we do for " + (r.sector || "your") + " teams. Would a call this week suit you?",
       "",
+      ...(r.video && r.video.link ? ["I have also recorded a short introduction for " + r.name + ", which takes twenty seconds: " + r.video.link, ""] : []),
       "Regards,",
       state.session.name || "Sales Representative",
       "ABC"
@@ -1604,6 +1645,25 @@
       case "open": openDrawer(id); break;
       case "close-drawer": closeDrawer(); break;
       case "copy-draft": copyText(val("draft-" + id)); break;
+      case "video-toggle": {
+        var rv = rec(id);
+        if (!rv) return;
+        rv.video = rv.video && rv.video.on ? { on: false, link: rv.video.link || "" } : { on: true, link: (rv.video && rv.video.link) || "" };
+        log(rv.video.on ? "Introduction video added to the first contact" : "Introduction video removed from the first contact",
+          id + " " + rv.name, rv.video.on ? "Chosen by the rep on the ABC video account. Offered on request only: " + VIDEO_WHY : "Back to the standard email.");
+        save(); render();
+        break;
+      }
+      case "copy-brief": copyText(val("brief-" + id)); break;
+      case "video-save": {
+        var rw = rec(id);
+        if (!rw) return;
+        rw.video = { on: true, link: (val("video-" + id) || "").trim(), by: actorName(), at: nowISO() };
+        if (rw.draft === undefined || rw.draft === "") rw.draft = firstContactDraft(rw);
+        log("Introduction video link recorded", id + " " + rw.name, "Added by the rep on the ABC video account. The email still leaves from the rep.");
+        save(); render(); toast("Video link saved to the draft");
+        break;
+      }
       case "save-draft": {
         var r7 = rec(id); r7.draft = val("draft-" + id);
         save(); toast("Draft saved");
