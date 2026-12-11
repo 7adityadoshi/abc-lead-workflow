@@ -127,6 +127,7 @@
     return {
       v: 1,
       session: { role: null, name: null },
+      person: null,
       rules: JSON.parse(JSON.stringify(ABC.rules)),
       records: seedRecords(),
       audit: [
@@ -304,20 +305,26 @@
 
   function topbar() {
     var el = document.getElementById("topbar-right");
-    if (!state.session.role) { el.innerHTML = '<a class="btn btn-sm" href="#/audit">Audit log</a>'; return; }
+    var stepsBtn = '<button class="btn btn-sm" data-act="open-steps">All steps</button>';
+    if (!state.session.role) { el.innerHTML = stepsBtn + '<a class="btn btn-sm" href="#/audit">Audit log</a>'; return; }
     var route = parseHash();
     var roleId = state.session.role;
-    var shown = state.session.name;
-    if (route.page === "work" && route.role && route.role !== roleId) { roleId = route.role; shown = ""; }
+    var shown = state.session.name || state.person;
+    if (route.page === "work" && route.role && route.role !== roleId) { roleId = route.role; }
     var role = ABC.roles.filter(function (r) { return r.id === roleId; })[0];
-    if (!role) { el.innerHTML = '<a class="btn btn-sm" href="#/audit">Audit log</a>'; return; }
+    if (!role) { el.innerHTML = stepsBtn + '<a class="btn btn-sm" href="#/audit">Audit log</a>'; return; }
     el.innerHTML =
       '<span class="chip chip-human"><span class="dot"></span>' + esc(role.name) + (shown && shown !== role.name ? " &middot; " + esc(shown) : "") + "</span>" +
+      stepsBtn +
       '<a class="btn btn-sm" href="#/audit">Audit log</a>' +
-      '<button class="btn btn-sm" data-act="switch-role">Switch role</button>';
+      (state.person ? '<button class="btn btn-sm" data-act="switch-role">All roles</button>' : "");
   }
 
+  var scrollMem = {};
+  var lastHash = null;
+
   function render() {
+    if (lastHash) scrollMem[lastHash] = window.scrollY;
     topbar();
     var route = parseHash();
     var app = document.getElementById("app");
@@ -325,6 +332,15 @@
     else if (route.page === "audit") app.innerHTML = viewAudit();
     else app.innerHTML = viewWork(route);
     document.getElementById("drawer-root").innerHTML = "";
+    closeSteps();
+    app.classList.remove("enter");
+    void app.offsetWidth;
+    app.classList.add("enter");
+    var here = location.hash || "#/";
+    lastHash = here;
+    if (route.page === "work") { try { localStorage.setItem("abc-last-route", here); } catch (e) {} }
+    var y = scrollMem[here] || 0;
+    requestAnimationFrame(function () { window.scrollTo(0, y); });
   }
 
   /* ---------- home ---------- */
@@ -359,6 +375,7 @@
           '<div><h3>Start again from the pack</h3><p class="tiny muted" style="margin-top:6px">Puts the master list back to the fifteen tracker rows and the eight sample research records of 09 November, and clears every decision made here since.</p></div>' +
           '<button class="btn" data-act="reset">Reset to 09 November</button>' +
         '</div>' +
+        (state.person ? '<div class="card card-pad spread"><div><h3>Signed in as ' + esc(state.person) + '</h3><p class="tiny muted" style="margin-top:6px">One name opens all four workspaces. Opening a role does not ask again; every action is recorded against that role and this name.</p></div><button class="btn" data-act="sign-out">Sign out</button></div>' : "") +
       '</section>';
   }
 
@@ -382,24 +399,88 @@
 
   /* ---------- work shell ---------- */
 
+  function stepById(id) {
+    return ABC.steps.filter(function (x) { return x.id === String(id || "").toUpperCase(); })[0];
+  }
+
+  function stepPanel(step) {
+    if (!step) return "";
+    var cls = step.finalWho === "The machine" ? "chip-ai" : step.finalWho === "Split" ? "chip-warn" : "chip-human";
+    return '<section class="split" aria-label="Who does what on ' + step.id + '">' +
+      '<div class="split-item"><p class="eyebrow">The machine does</p><p class="split-text">' + esc(step.machine) + "</p></div>" +
+      '<div class="split-item"><p class="eyebrow">The person does</p><p class="split-text">' + esc(step.human) + "</p></div>" +
+      '<div class="split-item split-final"><p class="eyebrow">Final say</p><p class="split-text"><span class="chip ' + cls + '">' + esc(step.finalWho) + "</span> " + esc(step.finalNote) + "</p></div>" +
+    "</section>";
+  }
+
+  function stepNav(step) {
+    var i = ABC.steps.indexOf(step);
+    var prev = i > 0 ? ABC.steps[i - 1] : null;
+    var next = i > -1 && i < ABC.steps.length - 1 ? ABC.steps[i + 1] : null;
+    function link(s, dir) {
+      if (!s) return "<span></span>";
+      return '<a class="btn btn-sm" href="#/' + s.lane + "/" + s.id.toLowerCase() + '">' +
+        (dir === "prev" ? "Previous: " : "Next: ") + s.id + " " + esc(shortStep(s)) + "</a>";
+    }
+    return '<nav class="stepnav" aria-label="Steps">' + link(prev, "prev") +
+      '<span class="tiny muted">Step ' + (i + 1) + " of " + ABC.steps.length + " in the process</span>" +
+      link(next, "next") + "</nav>";
+  }
+
+  function stepMenu() {
+    var cols = ABC.roles.map(function (role) {
+      return '<div class="menu-col"><p class="eyebrow">' + esc(role.name) + "</p>" +
+        role.steps.map(function (id) {
+          var st = stepById(id);
+          return '<a class="menu-link" href="#/' + role.id + "/" + id.toLowerCase() + '" data-act="close-steps">' +
+            '<span class="menu-id">' + st.id + '</span><span>' + esc(labelFor(role.id, st) === shortStep(st) ? st.step : labelFor(role.id, st)) + "</span>" +
+            '<span class="menu-who tiny muted">' + esc(st.who) + " · final say " + esc(st.finalWho.toLowerCase()) + "</span></a>";
+        }).join("") + "</div>";
+    }).join("");
+    return '<div class="menu-wrap" data-act="close-steps">' +
+      '<div class="menu" role="dialog" aria-label="All fourteen steps">' +
+        '<div class="menu-head"><div><p class="eyebrow">All fourteen steps</p>' +
+        '<p class="tiny muted" style="margin-top:4px;max-width:70ch">Jump to any step in any role. Each one opens with what the machine does, what the person does, and who has the final say.</p></div>' +
+        '<button class="btn btn-sm" data-act="close-steps">Close</button></div>' +
+        '<div class="menu-grid">' + cols + "</div>" +
+      "</div></div>";
+  }
+
+  var menuOpenedAt = 0;
+  function openSteps() {
+    menuOpenedAt = Date.now();
+    document.getElementById("menu-root").innerHTML = stepMenu();
+    document.body.style.overflow = "hidden";
+  }
+  function closeSteps() {
+    if (Date.now() - menuOpenedAt < 350) return;
+    document.getElementById("menu-root").innerHTML = "";
+    document.body.style.overflow = "";
+  }
+
   function viewWork(route) {
     var role = ABC.roles.filter(function (r) { return r.id === route.role; })[0];
     if (!role) return '<div class="card empty"><h4>That role does not exist</h4><p><a href="#/">Back to the roles</a></p></div>';
     if (!state.session.role || state.session.role !== role.id) {
-      return '<div class="card card-pad" style="max-width:560px;margin:40px auto">' +
-        "<h2>Sign in to " + esc(role.name) + "</h2>" +
-        '<p class="tiny muted" style="margin-top:8px">Every decision in this build is recorded against a name, so the role needs one before the workspace opens.</p>' +
-        '<div class="field" style="margin-top:18px"><label class="lbl" for="signin-name">Your name</label>' +
-        '<input id="signin-name" type="text" value="" placeholder="Your name" autocomplete="off">' +
-        '<p class="hint">Leave it blank and the role title is used instead.</p></div>' +
-        '<button class="btn btn-primary" data-act="do-signin" data-role="' + role.id + '">Enter the workspace</button>' +
-        ' <a class="btn" href="#/">Choose another role</a></div>';
+      if (state.person) {
+        state.session = { role: role.id, name: state.person };
+        save();
+      } else {
+        return '<div class="card card-pad" style="max-width:620px;margin:40px auto">' +
+          "<h2>Sign in once, then work as " + esc(role.name) + "</h2>" +
+          '<p class="tiny muted" style="margin-top:8px">One name opens all four workspaces. Every decision is recorded against the role and your name, and you can move between the roles without signing in again.</p>' +
+          '<div class="field" style="margin-top:18px"><label class="lbl" for="signin-name">Your name</label>' +
+          '<input id="signin-name" type="text" value="" placeholder="Your name" autocomplete="off">' +
+          '<p class="hint">Leave it blank and the role title is used instead.</p></div>' +
+          '<button class="btn btn-primary" data-act="do-signin" data-role="' + role.id + '">Enter ' + esc(role.name) + "</button>" +
+          ' <a class="btn" href="#/">Choose another role</a></div>';
+      }
     }
     var stepList = role.steps.map(function (id) { return ABC.steps.filter(function (s) { return s.id === id; })[0]; });
     var rail = stepList.map(function (s) {
       var n = tabCount(role.id, s.id);
       return '<a href="#/' + role.id + "/" + s.id.toLowerCase() + '" class="' + (route.tab === s.id.toLowerCase() ? "active" : "") + '">' +
-        '<span><span class="rail-step">' + s.id + '</span> ' + esc(shortStep(s)) + '</span>' +
+        '<span><span class="rail-step">' + s.id + '</span> ' + esc(labelFor(role.id, s)) + '</span>' +
         (n ? '<span class="rail-count">' + n + "</span>" : "") + "</a>";
     }).join("");
     return '<div class="work">' +
@@ -408,7 +489,7 @@
         rail +
         '<p class="rail-note">' + esc(role.holds) + '</p>' +
       "</nav>" +
-      '<div class="stack">' + roleHeader(role) + viewTab(role.id, route.tab) + "</div>" +
+      '<div class="stack">' + roleHeader(role) + stepPanel(stepById(route.tab)) + viewTab(role.id, route.tab) + stepNav(stepById(route.tab)) + "</div>" +
     "</div>";
   }
 
@@ -421,6 +502,12 @@
       .replace("Publish to the Sales view", "Sales view").replace("Draft and send the first contact", "First contact")
       .replace("Log the outcome of the call", "Log a call").replace("Work the follow-up list", "Follow-ups")
       .replace("Review the week, prepare the proposal", "Weekly review").replace("Approve the shortlist", "Approve shortlist");
+  }
+
+  function labelFor(roleId, step) {
+    if (!step) return "";
+    if (roleId === "manager" && step.id === "T4") return "Approve the shortlist";
+    return shortStep(step);
   }
 
   function tabCount(role, step) {
@@ -598,7 +685,7 @@
     return '<div class="stack">' +
       '<div class="card card-pad">' +
         '<div class="spread"><div><h2>Run discovery for one sector</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[1].ai) + ". The analyst decides which sector to work next; the search itself is the machine's job.</p></div></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "The analyst decides which sector to work next; the search itself is the machine's job.</p></div></div>" +
         '<div class="row" style="margin-top:18px"><div style="min-width:220px"><label class="lbl" for="disc-sector">Sector</label>' +
         '<select id="disc-sector">' + sectors.map(function (s) { return "<option>" + esc(s) + "</option>"; }).join("") + "</select></div>" +
         '<div style="align-self:flex-end"><button class="btn btn-primary" data-act="discover">Run discovery</button></div></div>' +
@@ -639,7 +726,7 @@
     }).join("");
     return '<div class="stack">' +
       '<div class="card card-pad"><div class="spread"><div><h2>De-duplicate the candidates</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[2].ai) + ". An exact match is dropped with the record it matches named. A same-domain match with a different name is never dropped and never merged: it is held and goes to the exception queue for a named decision.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "An exact match is dropped with the record it matches named. A same-domain match with a different name is never dropped and never merged: it is held and goes to the exception queue for a named decision.</p></div>" +
         '<button class="btn btn-primary" data-act="dedupe"' + (cands.length ? "" : " disabled") + ">Run de-duplication</button></div></div>" +
       (cands.length ? '<div class="card"><div class="card-head"><h3>' + cands.length + " candidates to check</h3></div><div class=\"table-wrap\"><table class=\"table\"><thead><tr><th>Candidate</th><th>Match</th><th>What the matcher found</th></tr></thead><tbody>" + rows + "</tbody></table></div></div>"
         : '<div class="card empty"><h4>No candidates waiting</h4><p>Run discovery first, then come back.</p></div>') +
@@ -665,7 +752,7 @@
     }).join("");
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Shortlist the candidates</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[3].ai) + ". The analyst decides which companies are worth the manager's time; the score and the reason are shown so the decision can be argued with.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "The analyst decides which companies are worth the manager's time; the score and the reason are shown so the decision can be argued with.</p></div>" +
       (cands.length ? '<div class="card"><div class="card-head"><h3>' + cands.length + " de-duplicated, not yet shortlisted</h3></div><div class=\"table-wrap\"><table class=\"table\"><thead><tr><th>Company and why it fits</th><th>Rule score</th><th>What fails</th><th>Contact</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div></div>"
         : '<div class="card empty"><h4>Nothing waiting to be shortlisted</h4><p>De-duplicated candidates land here.</p></div>') +
       (shortlisted.length ? '<div class="card"><div class="card-head"><div><h3>' + shortlisted.length + " shortlisted, waiting on the manager</h3><p class=\"tiny muted\" style=\"margin-top:4px\">The manager approves the shortlist before any facts are pulled, which is what stops F2 repeating.</p></div><a class=\"btn btn-sm\" href=\"#/manager/T4\">Open the manager's view</a></div>" +
@@ -685,7 +772,7 @@
     var done = byStage(["enriched", "scored", "verified", "exception"]);
     return '<div class="stack">' +
       '<div class="card card-pad"><div class="spread"><div><h2>Pull company facts and sources</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[4].ai) + ". The contact fields are the ones discovery does not return. Whatever the index cannot source stays blank and is flagged, and the record then fails the completeness gate rather than carrying a guess.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "The contact fields are the ones discovery does not return. Whatever the index cannot source stays blank and is flagged, and the record then fails the completeness gate rather than carrying a guess.</p></div>" +
         '<button class="btn btn-primary" data-act="pull-facts"' + (todo.length ? "" : " disabled") + ">Pull facts for " + todo.length + " approved record" + (todo.length === 1 ? "" : "s") + "</button></div></div>" +
       (todo.length ? '<div class="card"><div class="card-head"><h3>Approved, waiting on facts</h3></div><div class="table-wrap"><table class="table"><thead><tr><th>Company</th><th>Sector</th><th>Contact fields</th></tr></thead><tbody>' +
         todo.map(function (r) {
@@ -778,7 +865,7 @@
 
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Resolve the exceptions</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[6].ai) + ". A duplicate gets a named decision. A missing field gets a value with a source, or the record is dropped. Nothing here can be resolved by leaving it blank.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "A duplicate gets a named decision. A missing field gets a value with a source, or the record is dropped. Nothing here can be resolved by leaving it blank.</p></div>" +
       (heldCards || excCards ? heldCards + excCards : '<div class="card empty"><h4>Nothing in the exception queue</h4><p>Records routed here by T6, and any duplicate held on entry, appear in this list.</p></div>') +
       '<div class="notice"><strong>Why this sits here.</strong> ' + esc(ABC.steps[6].why) + "</div>" +
     "</div>";
@@ -881,7 +968,7 @@
     var draft = state.proposalDraft || proposalDraft(interested[0]);
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Review the week, prepare the proposal</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[13].ai) + ". The numbers below are counted from the master list, not typed. The scope and the price stay the manager's.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "The numbers below are counted from the master list, not typed. The scope and the price stay the manager's.</p></div>" +
       '<div class="grid grid-4">' +
         statCard(s.total, "records in the master list") + statCard(s.sales, "in the Sales view") +
         statCard(s.exceptions, "exceptions open") + statCard(s.overdue, "follow-ups past their date") +
@@ -937,7 +1024,7 @@
     var routed = state.records.filter(function (r) { return r.routed && r.routed.at; }).sort(function (a, b) { return a.routed.at < b.routed.at ? 1 : -1; });
     return '<div class="stack">' +
       '<div class="card card-pad"><div class="spread"><div><h2>Score and route each record</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[5].ai) + ". Two scores, two routes: the rule score against the ten selection rules, and the confidence score from how many sources agree. Failing either sends the record to the exception queue, not to Sales.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "Two scores, two routes: the rule score against the ten selection rules, and the confidence score from how many sources agree. Failing either sends the record to the exception queue, not to Sales.</p></div>" +
         (todo.length ? '<button class="btn btn-primary" data-act="route-all">Score and route ' + todo.length + "</button>" : "") + "</div></div>" +
       (todo.length ? '<div class="card"><div class="card-head"><h3>Waiting to be scored</h3></div><div class="table-wrap"><table class="table"><thead><tr><th>Record</th><th>Company</th><th>Rule score</th><th>Confidence</th><th>Holding it</th></tr></thead><tbody>' +
         todo.map(function (r) {
@@ -1003,7 +1090,7 @@
     }).join("");
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Verify what matters</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[7].ai) + ". The machine pre-checks formats, sources and duplicate domains; the person signs the record off. Nothing on this page changes a field: a record that fails a check goes back, it does not get quietly corrected here.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "The machine pre-checks formats, sources and duplicate domains; the person signs the record off. Nothing on this page changes a field: a record that fails a check goes back, it does not get quietly corrected here.</p></div>" +
       (cards || '<div class="card empty"><h4>Nothing waiting for sign-off</h4><p>Records that pass routing arrive here.</p></div>') +
       '<div class="notice"><strong>Why this sits here.</strong> ' + esc(ABC.steps[7].why) + " The weekly audit in the guardrails starts from these stamps.</div>" +
     "</div>";
@@ -1082,7 +1169,7 @@
     }).join("");
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Draft and send the first contact</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[10].ai) + ". " + esc(ABC.steps[10].human) + ".</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">The first contact is written from the record, with the reason the company fits. The rep edits it and sends it.</p></div>' +
       (cards || '<div class="card empty"><h4>No lead is waiting for a first contact</h4><p>Every released lead has already been contacted, or nothing has been released yet.</p></div>') +
       (sent.length ? '<div class="card card-pad"><h3>Already contacted</h3><p class="tiny muted" style="margin-top:8px">' +
         sent.map(function (r) { return esc(r.name) + " &middot; " + esc(fmtDate(r.lastContact)); }).join("<br>") + "</p></div>" : "") +
@@ -1110,7 +1197,7 @@
     var parsed = state.parsedNote || null;
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Log the outcome of the call</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[11].ai) + ". " + esc(ABC.steps[11].human) + ". Paste or type what was said; the fields are filled from it and you correct them before they are saved.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "Paste or type what was said; the fields are filled from it and you correct them before they are saved.</p></div>" +
       (list.length ? '<div class="card card-pad">' +
         '<div class="field"><label class="lbl" for="log-target">Which lead</label><select id="log-target">' +
           list.map(function (r) { return '<option value="' + r.id + '"' + (picked && picked.id === r.id ? " selected" : "") + ">" + esc(r.name) + " (" + esc(r.id) + ")</option>"; }).join("") +
@@ -1150,7 +1237,7 @@
     }
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Work the follow-up list</h2>' +
-        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + esc(ABC.steps[12].ai) + ". The list is counted from the dates on the records, so a missed follow-up shows up here rather than in someone\'s memory. Deciding to chase is still the rep\'s call.</p></div>" +
+        '<p class="tiny muted" style="margin-top:6px;max-width:62ch">' + "The list is counted from the dates on the records, so a missed follow-up shows up here rather than in someone\'s memory. Deciding to chase is still the rep\'s call.</p></div>" +
       '<div class="grid grid-3">' + statCard(overdue.length, "past their date") + statCard(today.length, "due today") + statCard(noDate.length, "live leads with no date") + "</div>" +
       (due.length ? '<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>Lead</th><th>Status</th><th>Next date</th><th>Due</th><th></th></tr></thead><tbody>' +
         overdue.map(row).join("") + today.map(row).join("") + upcoming.map(row).join("") + "</tbody></table></div></div>"
@@ -1410,22 +1497,30 @@
     if (!el) return;
     var act = el.getAttribute("data-act");
     var id = el.getAttribute("data-id");
-    if (act === "close-drawer" && e.target !== el) return;
+    if ((act === "close-drawer" || act === "close-steps") && e.target !== el) return;
 
     switch (act) {
       case "signin": go("#/" + el.getAttribute("data-role") + "/" + defaultTab(el.getAttribute("data-role"))); break;
       case "do-signin": {
         var role = el.getAttribute("data-role");
         var name = (val("signin-name") || "").trim() || ABC.roles.filter(function (r) { return r.id === role; })[0].name;
+        state.person = name;
         state.session = { role: role, name: name };
         save(); render(); toast("Signed in as " + name);
         break;
       }
       case "switch-role":
-        state.session = { role: null, name: null }; save(); go("#/"); render(); break;
+        state.session = { role: null, name: state.person }; save(); go("#/"); render(); break;
+      case "sign-out":
+        state.person = null; state.session = { role: null, name: null }; save(); go("#/"); render();
+        toast("Signed out"); break;
+      case "open-steps": openSteps(); break;
+      case "close-steps": closeSteps(); break;
       case "reset":
         if (confirm("Reset the master list to the fifteen tracker rows and eight sample records of 09 November? Every decision made here is cleared.")) {
-          state = freshState(); save(); go("#/"); render(); toast("Back to the pack");
+          try { localStorage.removeItem(KEY); localStorage.removeItem("abc-last-route"); } catch (e) {}
+          scrollMem = {}; lastHash = null;
+          state = freshState(); save(); go("#/"); render(); toast("Back to the pack, nothing kept");
         }
         break;
       case "discover": runDiscover(); break;
@@ -1551,7 +1646,17 @@
 
   window.addEventListener("hashchange", render);
 
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeSteps();
+  });
+
   state = load() || freshState();
+
+  if (!location.hash) {
+    var resume = null;
+    try { resume = localStorage.getItem("abc-last-route"); } catch (e) {}
+    if (resume) { location.replace(resume); }
+  }
   if (!state.proposalDraft) {
     var interestedNow = state.records.filter(function (r) { return r.specialist && r.manager && statusText(r).toLowerCase().indexOf("interest") > -1; })[0];
     state.proposalDraft = proposalDraft(interestedNow);
