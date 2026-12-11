@@ -1114,6 +1114,7 @@
 
   TABS["sales:T10"] = function () {
     var list = openLeads();
+    var closed = salesVisible().filter(function (r) { return statusText(r).toLowerCase().indexOf("not interest") > -1; });
     return '<div class="stack">' +
       '<div class="card card-pad"><h2>Released leads</h2>' +
         '<p class="tiny muted" style="margin-top:6px;max-width:62ch">Only records that carry both stamps. Each one arrives with the reason it fits, so the rep is not guessing why Marketing sent it.</p></div>' +
@@ -1128,7 +1129,14 @@
             '<td class="tiny">' + (r.nextFollowUp ? esc(fmtDate(r.nextFollowUp)) + (od > 0 ? ' <span style="color:var(--red)">' + od + "d late</span>" : "") : '<span style="color:var(--red)">no date</span>') + "</td>" +
             "<td>" + esc(statusText(r)) + "</td></tr>";
         }).join("") + "</tbody></table></div></div>"
-        : '<div class="card empty"><h4>Nothing released yet</h4><p>A lead appears here once the specialist signs it off and the manager releases it.</p></div>') +
+        : (closed.length ? "" : '<div class="card empty"><h4>Nothing released yet</h4><p>A lead appears here once the specialist signs it off and the manager releases it.</p></div>')) +
+      (closed.length ? '<div class="card card-pad"><h3>Released but closed</h3><p class="tiny muted" style="margin-top:6px">These carry both stamps, so they are in Sales. The tracker recorded them as not interested before this process existed, and the reason travels with the record rather than the row being hidden.</p><div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>Company</th><th>Contact</th><th>Status</th><th>Last contact</th></tr></thead><tbody>' +
+        closed.map(function (r) {
+          return "<tr><td><button class=\"btn btn-quiet\" data-act=\"open\" data-id=\"" + r.id + "\">" + esc(r.name) + "</button></td>" +
+            '<td class="tiny">' + esc(r.contact || "no contact") + "</td>" +
+            '<td class="tiny">' + esc(statusText(r)) + "</td>" +
+            '<td class="tiny">' + (r.lastContact ? esc(fmtDate(r.lastContact)) : '<span class="muted">never</span>') + "</td></tr>";
+        }).join("") + "</tbody></table></div></div>" : "") +
       '<div class="notice"><strong>Publishing is a system job.</strong> ' + esc(ABC.steps[9].why) + " Nothing in this build emails Marketing to say a lead has arrived; the row simply appears here with a date on it.</div>" +
     "</div>";
   };
