@@ -18,9 +18,17 @@ Seeded from the assignment pack: the eight sample research records of Supporting
 
 Discovery and enrichment read a directory index bundled in `data.js` so every run is repeatable and every candidate can be checked. In production those two steps would search live directories.
 
+## Who does what, on every step
+
+Each step opens with a band that says, in words rather than a badge, what the machine does on that step, what the person does, and who has the final say. T2 is search and page reading; T3 is fuzzy matching on name, domain and person; T4 is scoring against the written rules; T5 is field extraction with a source URL per field; T11 is drafting from the record; T13 is scheduling dates and building the due list. The person sets the rules, approves or rejects the shortlist, makes the duplicate call, signs each record off, signs the batch, edits and sends the draft, and decides what to escalate and at what price.
+
+## Navigation
+
+Every role and every step is its own URL (`#/analyst/t4`, `#/manager/t9`), so back, forward, reload and a shared link all land in the same place. The "All steps" button in the header opens the fourteen steps across all four roles. The last place you were is remembered, and so is the scroll position on each step.
+
 ## Running it
 
-Open `index.html`. No build step and no dependencies. State is kept in the browser's local storage; "Reset to 09 November" puts the master list back to the pack.
+Open `index.html`. No build step and no dependencies. State is kept in the browser's local storage, so a reload or a return keeps what was done, and the static files are cached after the first visit for an instant repeat load. "Reset to 09 November" clears the stored state, the remembered place and the cached page data, and puts the master list back to the pack.
 
 ## Group 2
 
