@@ -41,9 +41,9 @@
   function normRole(r) { return ABC.roleAlias[r] || r || ""; }
   function hostFor(label, site) {
     if (label === "Company website") return site || "";
-    if (label === "Business directory") return "indiamart.com";
-    if (label === "Online directory") return "justdial.com";
-    if (label === "Industry list") return "tracxn.com";
+    if (label === "Business directory") return "directory.example";
+    if (label === "Online directory") return "directory.example";
+    if (label === "Industry list") return "directory.example";
     return site || "";
   }
   function uid(prefix) { return prefix + "-" + Math.random().toString(36).slice(2, 7); }
