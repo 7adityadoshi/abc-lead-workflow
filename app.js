@@ -565,7 +565,7 @@
   function srcText(r, k) {
     var s = r.src[k];
     if (!s) return '<span class="src" style="color:var(--red)">No source recorded</span>';
-    return '<span class="src"><b>' + esc(s.label) + "</b> &middot; " + esc(s.host) + "</span>";
+    return '<span class="src"><b>' + esc(s.label) + "</b></span>";
   }
 
   function fieldRow(r, key, label, optional) {
@@ -576,9 +576,9 @@
       var seen = {}, list = [];
       Object.keys(r.src).forEach(function (k) {
         var s = r.src[k];
-        if (seen[s.label + s.host]) return;
-        seen[s.label + s.host] = 1;
-        list.push(s.label + " on " + s.host);
+        if (seen[s.label]) return;
+        seen[s.label] = 1;
+        list.push(s.label);
       });
       return '<div class="field-row"><div class="field-label">' + esc(label) + "</div>" +
         '<div class="field-value">' + (list.length ? esc(list.join("; ")) : '<span class="field-blank">No source recorded</span>') + "</div></div>";
@@ -676,7 +676,7 @@
       },
       stage: "candidate", held: null, decision: null, specialist: null, manager: null,
       history: [], nextFollowUp: "", lastContact: "", outcome: null, draft: "", routed: null,
-      foundBy: { at: nowISO(), by: actorName(), sector: d.sector, source: d.src + " on " + d.host }
+      foundBy: { at: nowISO(), by: actorName(), sector: d.sector, source: d.src }
     };
     return r;
   }
@@ -822,13 +822,13 @@
       '<p class="tiny muted" style="margin-bottom:10px">Added ' + esc(a.legacy ? fmtDate(a.legacy.added) : fmtDate(a.foundBy && a.foundBy.at)) + (a.legacy ? " &middot; tracker row" : " &middot; from discovery") + "</p>" +
       '<div class="kv">' + keys.map(function (f) {
         return '<div><div class="k">' + esc(f.label) + '</div><div class="v">' + (hasValue(a, f.key) ? esc(f.key === "employees" ? fmtNum(a.employees) : a[f.key]) : '<span class="field-blank">blank</span>') +
-          (a.src[f.key] ? '<span class="src">' + esc(a.src[f.key].label) + " &middot; " + esc(a.src[f.key].host) + "</span>" : "") + "</div></div>";
+          (a.src[f.key] ? '<span class="src">' + esc(a.src[f.key].label) + "</span>" : "") + "</div></div>";
       }).join("") + "</div></div>" +
       '<div><h4>' + esc(b.id) + " &middot; " + esc(b.name) + "</h4>" +
       '<p class="tiny muted" style="margin-bottom:10px">' + (b.legacy ? "Added " + esc(fmtDate(b.legacy.added)) + " &middot; tracker row" : "Held on entry") + "</p>" +
       '<div class="kv">' + keys.map(function (f) {
         return '<div><div class="k">' + esc(f.label) + '</div><div class="v">' + (hasValue(b, f.key) ? esc(f.key === "employees" ? fmtNum(b.employees) : b[f.key]) : '<span class="field-blank">blank</span>') +
-          (b.src[f.key] ? '<span class="src">' + esc(b.src[f.key].label) + " &middot; " + esc(b.src[f.key].host) + "</span>" : "") + "</div></div>";
+          (b.src[f.key] ? '<span class="src">' + esc(b.src[f.key].label) + "</span>" : "") + "</div></div>";
       }).join("") + "</div></div></div>";
   }
 
@@ -1027,7 +1027,7 @@
       "- The first contact has been made and the outcome logged.",
       "",
       "Sources on record",
-      Object.keys(r.src).map(function (k) { return "- " + k + ": " + r.src[k].label + " (" + r.src[k].host + ")"; }).join("\n")
+      Object.keys(r.src).map(function (k) { return "- " + k + ": " + r.src[k].label; }).join("\n")
     ].join("\n");
   }
 
@@ -1383,7 +1383,7 @@
           filled++;
         } else if (!hasValue(r, k)) { blank++; }
       });
-      r.history.push({ ts: nowISO(), who: actorName(), detail: "Facts pulled. " + (d.csrc || d.src) + " on " + (d.chost || d.host) + " used for the contact fields." });
+      r.history.push({ ts: nowISO(), who: actorName(), detail: "Facts pulled. " + (d.csrc || d.src) + " used for the contact fields." });
       r.stage = "enriched";
     });
     log("Company facts pulled", todo.length + " records", filled + " fields filled with a source, " + blank + " left blank because the source had nothing to give.");
